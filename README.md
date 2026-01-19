@@ -1,4 +1,4 @@
-# Ideas Closet
+# Cerebro
 
 A mind mapping application built with React, Express, and PostgreSQL that helps you organize and visualize your ideas with an interactive canvas.
 
@@ -29,7 +29,7 @@ A mind mapping application built with React, Express, and PostgreSQL that helps 
 
 ```bash
 git clone <your-repo-url>
-cd ideasCloset
+cd Cerebro
 ```
 
 ### 2. Install dependencies
@@ -105,7 +105,7 @@ AI_INTEGRATIONS_OPENAI_BASE_URL=https://api.openai.com/v1
 ## Project Structure
 
 ```
-ideasCloset/
+Cerebro/
 ├── client/          # React frontend
 │   └── src/
 ├── server/          # Express backend
