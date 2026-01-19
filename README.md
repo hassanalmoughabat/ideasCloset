@@ -38,9 +38,15 @@ cd ideasCloset
 npm install
 ```
 
-### 3. Set up the database
+### 3. Set up environment variables
 
-Create a PostgreSQL database and update the `.env` file with your database credentials:
+Copy the example environment file and update it with your actual credentials:
+
+```bash
+cp .env.example .env
+```
+
+Then edit the `.env` file with your database credentials:
 
 ```env
 DATABASE_URL=postgresql://username:password@localhost:5432/mindcanvas
