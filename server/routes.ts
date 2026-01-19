@@ -2,39 +2,37 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
-import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
-import { registerChatRoutes } from "./replit_integrations/chat";
 import { z } from "zod";
 import OpenAI from "openai";
 
-// Initialize OpenAI client
-const openai = new OpenAI({
-  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-});
+// Initialize OpenAI client (optional - only if using AI features)
+const openai = process.env.AI_INTEGRATIONS_OPENAI_API_KEY
+  ? new OpenAI({
+      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+    })
+  : null;
+
+// Default user ID for local development (no auth)
+const DEFAULT_USER_ID = "local-user";
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // Setup Auth
-  await setupAuth(app);
-  registerAuthRoutes(app);
-  registerChatRoutes(app); // Optional: if we want the chat interface too
+  // No auth setup needed for local development
 
   // === Maps Routes ===
-  
-  app.get(api.maps.list.path, isAuthenticated, async (req, res) => {
-    const userId = (req.user as any).claims.sub;
-    const maps = await storage.getMindMaps(userId);
+
+  app.get(api.maps.list.path, async (req, res) => {
+    const maps = await storage.getMindMaps(DEFAULT_USER_ID);
     res.json(maps);
   });
 
-  app.post(api.maps.create.path, isAuthenticated, async (req, res) => {
+  app.post(api.maps.create.path, async (req, res) => {
     try {
-      const userId = (req.user as any).claims.sub;
       const input = api.maps.create.input.parse(req.body);
-      const map = await storage.createMindMap({ ...input, userId });
+      const map = await storage.createMindMap({ ...input, userId: DEFAULT_USER_ID });
       res.status(201).json(map);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -44,53 +42,52 @@ export async function registerRoutes(
     }
   });
 
-  app.get(api.maps.get.path, isAuthenticated, async (req, res) => {
+  app.get(api.maps.get.path, async (req, res) => {
     const mapId = parseInt(req.params.id);
     const map = await storage.getMindMap(mapId);
     if (!map) return res.status(404).json({ message: "Map not found" });
-    
-    // Check ownership
-    const userId = (req.user as any).claims.sub;
-    if (map.userId !== userId) return res.status(403).json({ message: "Forbidden" });
 
     const nodes = await storage.getMapNodes(mapId);
     const edges = await storage.getMapEdges(mapId);
-    
+
     res.json({ ...map, nodes, edges });
   });
 
-  app.put(api.maps.update.path, isAuthenticated, async (req, res) => {
+  app.put(api.maps.update.path, async (req, res) => {
     const mapId = parseInt(req.params.id);
     const input = api.maps.update.input.parse(req.body);
-    // Check ownership logic should ideally be here too
     const updated = await storage.updateMindMap(mapId, input);
     res.json(updated);
   });
 
-  app.delete(api.maps.delete.path, isAuthenticated, async (req, res) => {
+  app.delete(api.maps.delete.path, async (req, res) => {
     const mapId = parseInt(req.params.id);
     await storage.deleteMindMap(mapId);
     res.status(204).send();
   });
 
   // === Sync Route ===
-  app.post(api.nodes.sync.path, isAuthenticated, async (req, res) => {
+  app.post(api.nodes.sync.path, async (req, res) => {
     const mapId = parseInt(req.params.id);
     const { nodes, edges } = api.nodes.sync.input.parse(req.body);
-    
-    // Verify map exists and belongs to user
+
+    // Verify map exists
     const map = await storage.getMindMap(mapId);
     if (!map) return res.status(404).json({ message: "Map not found" });
-    const userId = (req.user as any).claims.sub;
-    if (map.userId !== userId) return res.status(403).json({ message: "Forbidden" });
 
     await storage.syncMap(mapId, nodes, edges);
     res.json({ success: true });
   });
 
   // === AI Generation Route ===
-  app.post(api.ai.generate.path, isAuthenticated, async (req, res) => {
+  app.post(api.ai.generate.path, async (req, res) => {
     try {
+      if (!openai) {
+        return res.status(503).json({
+          message: "AI features are not configured. Please set AI_INTEGRATIONS_OPENAI_API_KEY in your .env file."
+        });
+      }
+
       const { topic, context } = api.ai.generate.input.parse(req.body);
 
       const prompt = `
@@ -131,54 +128,54 @@ export async function registerRoutes(
   });
 
   // === Notes Routes ===
-  app.get(api.notes.list.path, isAuthenticated, async (req, res) => {
+  app.get(api.notes.list.path, async (req, res) => {
     const mapId = parseInt(req.params.mapId);
     const notes = await storage.getMapNotes(mapId);
     res.json(notes);
   });
 
-  app.post(api.notes.create.path, isAuthenticated, async (req, res) => {
+  app.post(api.notes.create.path, async (req, res) => {
     const mapId = parseInt(req.params.mapId);
     const input = api.notes.create.input.parse(req.body);
     const note = await storage.createMapNote(mapId, { ...input, mapId });
     res.status(201).json(note);
   });
 
-  app.patch(api.notes.update.path, isAuthenticated, async (req, res) => {
+  app.patch(api.notes.update.path, async (req, res) => {
     const id = parseInt(req.params.id);
     const input = api.notes.update.input.parse(req.body);
     const updated = await storage.updateMapNote(id, input);
     res.json(updated);
   });
 
-  app.delete(api.notes.delete.path, isAuthenticated, async (req, res) => {
+  app.delete(api.notes.delete.path, async (req, res) => {
     const id = parseInt(req.params.id);
     await storage.deleteMapNote(id);
     res.status(204).send();
   });
 
   // === Tasks Routes ===
-  app.get(api.tasks.list.path, isAuthenticated, async (req, res) => {
+  app.get(api.tasks.list.path, async (req, res) => {
     const mapId = parseInt(req.params.mapId);
     const tasks = await storage.getMapTasks(mapId);
     res.json(tasks);
   });
 
-  app.post(api.tasks.create.path, isAuthenticated, async (req, res) => {
+  app.post(api.tasks.create.path, async (req, res) => {
     const mapId = parseInt(req.params.mapId);
     const input = api.tasks.create.input.parse(req.body);
     const task = await storage.createMapTask(mapId, { ...input, mapId });
     res.status(201).json(task);
   });
 
-  app.patch(api.tasks.update.path, isAuthenticated, async (req, res) => {
+  app.patch(api.tasks.update.path, async (req, res) => {
     const id = parseInt(req.params.id);
     const input = api.tasks.update.input.parse(req.body);
     const updated = await storage.updateMapTask(id, input);
     res.json(updated);
   });
 
-  app.delete(api.tasks.delete.path, isAuthenticated, async (req, res) => {
+  app.delete(api.tasks.delete.path, async (req, res) => {
     const id = parseInt(req.params.id);
     await storage.deleteMapTask(id);
     res.status(204).send();

@@ -1,24 +1,23 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { User } from "@shared/models/auth";
 
+// Mock user for local development (no authentication)
+const MOCK_USER: User = {
+  id: "local-user",
+  email: "local@example.com",
+  firstName: "Local",
+  lastName: "User",
+  profileImageUrl: null,
+};
+
 async function fetchUser(): Promise<User | null> {
-  const response = await fetch("/api/auth/user", {
-    credentials: "include",
-  });
-
-  if (response.status === 401) {
-    return null;
-  }
-
-  if (!response.ok) {
-    throw new Error(`${response.status}: ${response.statusText}`);
-  }
-
-  return response.json();
+  // Return mock user immediately for local development
+  return MOCK_USER;
 }
 
 async function logout(): Promise<void> {
-  window.location.href = "/api/logout";
+  // No-op for local development
+  console.log("Logout not implemented for local development");
 }
 
 export function useAuth() {
@@ -27,7 +26,7 @@ export function useAuth() {
     queryKey: ["/api/auth/user"],
     queryFn: fetchUser,
     retry: false,
-    staleTime: 1000 * 60 * 5, // 5 minutes
+    staleTime: Infinity, // Never refetch since it's a mock user
   });
 
   const logoutMutation = useMutation({
